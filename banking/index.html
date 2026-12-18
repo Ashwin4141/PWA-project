@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Meridian Bank – Demo PWA</title>
+<meta name="claude:search" content="A demo mobile banking progressive web app with PIN login, idle auto-lock, account balances, fund transfers to saved beneficiaries with PIN confirmation, and transaction history. Navy and amber look. Similar to a retail net banking app. Demo only, no real money.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#101b3a">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E🏦%3C/text%3E%3C/svg%3E">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sora:wght@500;700&family=Inter:wght@400;500&display=swap">
+<style>
+:root{--bg:#f1f4fa;--surface:#fff;--ink:#101b3a;--muted:#5b6785;--line:#dbe1ee;--navy:#101b3a;--amber:#f2a900;--ok:#17794a;--bad:#c23a2b;
+color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0a1126;--surface:#141f40;--ink:#e8ecf8;--muted:#98a4c4;--line:#27345c;--navy:#0a1126;--ok:#4cc58a;--bad:#ff8a79;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif}
+h1,h2,.bal{font-family:Sora,Inter,system-ui,sans-serif;margin:0}
+main{max-width:640px;margin:0 auto;padding:16px 16px 48px}
+button,input,select{font:inherit;color:inherit}
+input,select{width:100%;padding:11px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+button{cursor:pointer;border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:9px 14px}
+button.go{background:var(--amber);border-color:var(--amber);color:#101b3a;font-weight:500;width:100%;padding:12px}
+:focus-visible{outline:3px solid var(--amber);outline-offset:1px}
+label{display:block;font-size:.85rem;color:var(--muted);margin:10px 0 2px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:14px}
+.top{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px}
+.accts{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:14px}
+.acct{background:#101b3a;color:#fff;border-radius:12px;padding:16px;border-left:5px solid var(--amber)}
+.acct small{opacity:.75}.bal{font-size:1.4rem;font-variant-numeric:tabular-nums;margin-top:4px}
+.mask .bal{filter:blur(8px)}
+ul{list-style:none;margin:0;padding:0}
+li{display:flex;justify-content:space-between;gap:10px;padding:10px 0;border-top:1px solid var(--line)}
+li:first-child{border-top:0}.m{color:var(--muted);font-size:.85rem}
+.cr{color:var(--ok)}.dr{color:var(--bad)}.n{font-variant-numeric:tabular-nums;font-weight:500}
+.msg{min-height:1.4em;font-size:.9rem;margin-top:8px}
+#lock{position:fixed;inset:0;background:#101b3a;display:flex;align-items:center;justify-content:center;padding:24px;z-index:10}
+#lock .box{background:var(--surface);color:var(--ink);border-radius:14px;padding:24px;width:100%;max-width:340px}
+[hidden]{display:none!important}
+@media(max-width:420px){.accts{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div id="lock" role="dialog" aria-modal="true" aria-labelledby="lt">
+  <form class="box" id="lf" autocomplete="off">
+    <h1 id="lt" style="font-size:1.4rem">Meridian Bank</h1>
+    <p class="m">Enter your 4-digit PIN. Demo PIN: 1234</p>
+    <label for="pin">PIN</label>
+    <input id="pin" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" required>
+    <p class="msg" id="lm" role="alert"></p>
+    <button class="go" type="submit">Unlock</button>
+  </form>
+</div>
+
+<main id="app" hidden>
+  <div class="top">
+    <h1 style="font-size:1.25rem">Hello, Rohan</h1>
+    <div style="display:flex;gap:8px">
+      <button id="eye" aria-pressed="false">Hide balances</button>
+      <button id="out">Lock</button>
+    </div>
+  </div>
+  <div class="accts" id="accts"></div>
+
+  <section class="card">
+    <h2 style="font-size:1.05rem">Send money</h2>
+    <form id="tf" autocomplete="off">
+      <label for="from">From</label><select id="from"></select>
+      <label for="to">To</label><select id="to"></select>
+      <label for="amt">Amount (₹)</label><input id="amt" type="number" min="1" step="0.01" inputmode="decimal" required>
+      <label for="rem">Remark</label><input id="rem" maxlength="40" placeholder="Optional">
+      <label for="cpin">Confirm with PIN</label><input id="cpin" type="password" inputmode="numeric" maxlength="4" required>
+      <p class="msg" id="tm" role="status"></p>
+      <button class="go" type="submit">Send</button>
+    </form>
+  </section>
+
+  <section class="card">
+    <h2 style="font-size:1.05rem;margin-bottom:6px">Recent transactions</h2>
+    <ul id="tx"></ul>
+  </section>
+  <p class="m">Demo only. No real money moves. <span id="net"></span></p>
+</main>
+
+<script>
+(function(){
+  var $=function(i){return document.getElementById(i)}, KEY='meridian:v1', SALT='meridian-demo';
+  var fmt=function(n){return '₹'+n.toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2})};
+  var st={accts:[{id:'SB',name:'Savings ••4821',bal:125430.5},{id:'CA',name:'Current ••7710',bal:48200}],
+    bens:['Asha Verma ••3304','Mehta Estates (rent) ••9021','State Electricity Board ••1187'],
+    tx:[{d:'2026-12-15',t:'Salary credit',a:85000,acc:'SB'},{d:'2026-12-14',t:'Groceries – UPI',a:-2140,acc:'SB'},{d:'2026-12-12',t:'Vendor payment',a:-12500,acc:'CA'}]};
+  try{var s=localStorage.getItem(KEY); if(s) st=JSON.parse(s)}catch(e){}
+  function save(){try{localStorage.setItem(KEY,JSON.stringify(st))}catch(e){}}
+
+  function sha(p){return crypto.subtle.digest('SHA-256',new TextEncoder().encode(SALT+p)).then(function(b){return Array.prototype.map.call(new Uint8Array(b),function(x){return ('0'+x.toString(16)).slice(-2)}).join('')})}
+  var HASH; sha('1234').then(function(h){HASH=h});
+  var fails=0, until=0, idle;
+
+  function unlock(){$('lock').hidden=true;$('app').hidden=false;$('pin').value='';render();resetIdle()}
+  function lock(){$('app').hidden=true;$('lock').hidden=false;$('cpin').value='';$('pin').focus();clearTimeout(idle)}
+  function resetIdle(){clearTimeout(idle);idle=setTimeout(lock,60000)}
+  ['click','keydown','touchstart'].forEach(function(e){document.addEventListener(e,function(){if(!$('app').hidden)resetIdle()})});
+
+  $('lf').onsubmit=function(ev){
+    ev.preventDefault();
+    if(Date.now()<until){$('lm').textContent='Too many attempts. Try again in '+Math.ceil((until-Date.now())/1000)+' seconds.';return}
+    sha($('pin').value).then(function(h){
+      if(h===HASH){fails=0;$('lm').textContent='';unlock()}
+      else{fails++;$('pin').value='';
+        if(fails>=3){until=Date.now()+30000;fails=0;$('lm').textContent='Locked for 30 seconds after 3 wrong PINs.'}
+        else $('lm').textContent='Wrong PIN. '+(3-fails)+' attempt'+(3-fails>1?'s':'')+' left.'}
+    });
+  };
+  $('out').onclick=lock;
+  $('eye').onclick=function(){var m=$('accts').classList.toggle('mask');this.setAttribute('aria-pressed',m);this.textContent=m?'Show balances':'Hide balances'};
+
+  function render(){
+    $('accts').innerHTML='';
+    st.accts.forEach(function(a){var d=document.createElement('div');d.className='acct';
+      var s=document.createElement('small');s.textContent=a.name;var b=document.createElement('div');b.className='bal';b.textContent=fmt(a.bal);
+      d.appendChild(s);d.appendChild(b);$('accts').appendChild(d)});
+    $('from').innerHTML=st.accts.map(function(a){return '<option value="'+a.id+'">'+a.name+'</option>'}).join('');
+    $('to').innerHTML=st.bens.map(function(b){return '<option>'+b+'</option>'}).join('');
+    var ul=$('tx');ul.innerHTML='';
+    st.tx.slice(0,10).forEach(function(x){var li=document.createElement('li');
+      var l=document.createElement('div');var t=document.createElement('div');t.textContent=x.t;
+      var m=document.createElement('div');m.className='m';m.textContent=new Date(x.d+'T00:00:00').toLocaleDateString('en-IN',{day:'numeric',month:'short'})+' · '+x.acc;
+      l.appendChild(t);l.appendChild(m);
+      var r=document.createElement('div');r.className='n '+(x.a>0?'cr':'dr');r.textContent=(x.a>0?'+':'−')+fmt(Math.abs(x.a));
+      li.appendChild(l);li.appendChild(r);ul.appendChild(li)});
+  }
+
+  $('tf').onsubmit=function(ev){
+    ev.preventDefault();var msg=$('tm');msg.className='msg';
+    var amt=parseFloat($('amt').value),acc=st.accts.filter(function(a){return a.id===$('from').value})[0];
+    if(!(amt>0)){msg.textContent='Enter an amount greater than zero.';return}
+    if(amt>acc.bal){msg.textContent='Insufficient balance in '+acc.name+'. Available: '+fmt(acc.bal)+'.';msg.classList.add('dr');return}
+    sha($('cpin').value).then(function(h){
+      if(h!==HASH){msg.textContent='Wrong PIN. Transfer not sent.';msg.classList.add('dr');return}
+      acc.bal=Math.round((acc.bal-amt)*100)/100;
+      var to=$('to').value.replace(/ ••\d+$/,'');
+      st.tx.unshift({d:new Date().toISOString().slice(0,10),t:'Sent to '+to+($('rem').value?' – '+$('rem').value:''),a:-amt,acc:acc.id});
+      save();$('amt').value='';$('rem').value='';$('cpin').value='';
+      msg.textContent='Sent '+fmt(amt)+' to '+to+'.';msg.classList.add('cr');render();
+    });
+  };
+
+  function net(){$('net').textContent=navigator.onLine?'':'You are offline: balances shown are from your last visit.'}
+  addEventListener('online',net);addEventListener('offline',net);net();
+  if('serviceWorker' in navigator && location.protocol==='https:' && !/claude/.test(location.hostname)) navigator.serviceWorker.register('sw.js').catch(function(){});
+})();
+</script>
+</body>
+</html>
